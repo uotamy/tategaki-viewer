@@ -6254,7 +6254,6 @@ function parseTextBook(text, fileName, images, imageDims){
   }
   flush();
   const valid = episodes.filter(e => e.paragraphs.length);
-  if (valid.length > 1 && episodes[0].paragraphs.length === 0) valid.shift();
   if (!valid.length) {
     /* 見出し行として処理された行だけで本文段落が1つも残らなかった場合
        （例：1行だけの短いテキストが「第一話…」で始まっている）の救済。
