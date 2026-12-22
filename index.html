@@ -1009,7 +1009,7 @@
         })();
       </script><script src="https://adm.shinobi.jp/s/15f61b0238a01ce2999b531089637173"></script></div>
     </div>
-    <div id="buildId" aria-hidden="true">build 2026-12-22 14:01</div>
+    <div id="buildId" aria-hidden="true">build 2026-12-22 20:03</div>
   </div>
 
   <div id="narou" aria-label="なろうダウンローダー">
@@ -6190,8 +6190,12 @@ function parseTextBook(text, fileName, images, imageDims){
     return t.split("|").map(c => stripMd(c.trim()));
   };
   const addIllus = name => {
-    const base = name.split("/").pop();
-    const src = images ? (images[name] || images[base]) : null;
+    /* なろう取り込みでは挿絵注記に画像URLそのもの（みてみん等）が入る。
+       その場合は同梱画像の解決をせず、URLをそのまま表示元にする */
+    const isUrl = /^https?:\/\//i.test(name);
+    const base = isUrl ? (name.split("/").filter(Boolean).pop() || "illustration")
+                       : name.split("/").pop();
+    const src = isUrl ? name : (images ? (images[name] || images[base]) : null);
     /* 画像が同梱されていない単体テキストでは、注記だけ落として何も表示しない（表示は崩れない） */
     if (!src) return;
     blankPending = false; /* 挿絵の前に空列は挟まない */
@@ -6220,10 +6224,10 @@ function parseTextBook(text, fileName, images, imageDims){
       continue;
     }
     /* --- 青空文庫：挿絵・改ページ・改段（構造に関わる注記を先に処理する） --- */
-    const illus = line.match(/［＃挿絵（(.+?)）入る］/);
-    if (illus) {
+    const illusAll = [...line.matchAll(/［＃挿絵（(.+?)）入る］/g)];
+    if (illusAll.length) {
       flush();
-      addIllus(illus[1]);
+      illusAll.forEach(m => addIllus(m[1]));
       line = line.replace(/［＃挿絵（.+?）入る］/g, "").trim();
       if (!line) continue;
     }
@@ -8884,8 +8888,16 @@ function nNodeToAozora(node){
     } else if (tag === "rt" || tag === "rp" || tag === "br") {
       /* そのまま落とす */
     } else if (tag === "img") {
-      const alt = ch.getAttribute("alt");
-      if (alt) out += alt;
+      /* 挿絵（みてみん等）は青空文庫形式の挿絵注記として残す。
+         srcはプロトコル相対（//54260.mitemin.net/…）で来ることがあるので
+         httpsへ正規化する。URLでない画像は従来どおりalt文字だけ残す */
+      let src = (ch.getAttribute("src") || "").trim();
+      if (src.indexOf("//") === 0) src = "https:" + src;
+      if (/^https?:\/\//i.test(src)) out += "［＃挿絵（" + src + "）入る］";
+      else {
+        const alt = ch.getAttribute("alt");
+        if (alt) out += alt;
+      }
     } else {
       out += nNodeToAozora(ch);
     }
