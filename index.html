@@ -6347,6 +6347,13 @@ function extractChapter(doc){
     if (hasBlockChild) { [...el.children].forEach(c => processEl(c)); return; }
     /* リーフ要素の中にあるインラインのアンカー（<a id="…"> 等）も拾う */
     if (el.querySelectorAll) el.querySelectorAll("[id]").forEach(n => noteAnchorId(n.getAttribute("id")));
+    /* EPUB本文の挿絵: img / svg>image を画像段落として拾う。
+       srcの解決とデータURL化は parseEpub 側で行う（imgRefに生の参照を残す） */
+    const imgRefs = [];
+    if (el.querySelectorAll) el.querySelectorAll("img, image").forEach(n => {
+      const ref = n.getAttribute("src") || n.getAttribute("href") || n.getAttribute("xlink:href");
+      if (ref) imgRefs.push(ref);
+    });
     const units = [];
     inlineUnits(el, units);
     let cur = [];
@@ -6361,6 +6368,11 @@ function extractChapter(doc){
     const before = paras.length;
     units.forEach(u => { if (u.br) flush(); else cur.push(u); });
     flush();
+    imgRefs.forEach(ref => {
+      const paraObj = { units: textToUnits("挿絵"), cls: "illus", imgRef: ref };
+      paras.push(paraObj);
+      bindAnchors(paraObj);
+    });
     /* 空の <p>（場面転換などの空行）は捨てず、空列1つの空行段落として残す。
        画像だけの <p> は挿絵の置き場なので空行にはしない */
     if (paras.length === before && tag === "p" && !el.querySelector("img, svg, image"))
@@ -6578,6 +6590,28 @@ async function parseEpub(buf, fileName){
     if (!html) continue;
     const doc = new DOMParser().parseFromString(html, "text/html");
     const { paras, heading, anchors } = extractChapter(doc);
+    /* 挿絵の参照をEPUB内パスへ解決し、zip経路と同じ画像段落形式にする */
+    for (const para of paras) {
+      if (!para.imgRef) continue;
+      const ref = para.imgRef;
+      delete para.imgRef;
+      try {
+        if (/^data:/i.test(ref)) { para.src = ref; para.img = "illustration"; continue; }
+        const imgPath = joinPath(dirOf(itemPath), ref.split("#")[0]);
+        const f = zip.file(imgPath) || zip.file(baseName(imgPath));
+        if (!f) { para.cls = "blank"; para.blank = true; para.units = []; continue; }
+        const b64 = await f.async("base64");
+        para.src = "data:" + mimeForImageName(imgPath) + ";base64," + b64;
+        para.img = baseName(imgPath);
+        const dim = await new Promise(res => {
+          const im = new Image();
+          im.onload = () => res(im.naturalWidth ? { w: im.naturalWidth, h: im.naturalHeight } : null);
+          im.onerror = () => res(null);
+          im.src = para.src;
+        });
+        if (dim) { para.imgW = dim.w; para.imgH = dim.h; }
+      } catch (e) { para.cls = "blank"; para.blank = true; para.units = []; }
+    }
     if (!paras.length) continue;
     const fileLabel = fileLabelFor(itemPath);
     /* 節分割：このファイル宛てのフラグメント付き目次エントリがあり、
