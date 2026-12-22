@@ -414,6 +414,14 @@
      下に常駐する読書ステージ（最後に開いていたページ）が透けてちらつくため、
      遷移は不透明な即時切替にする（本棚・なろう・本追加・青空文庫で共通） */
   #shelf.show { display: block; }
+  /* 本棚の引っ張ってリロード表示 */
+  #ptrIndicator {
+    position: fixed; top: calc(env(safe-area-inset-top, 0px) + 10px); left: 50%;
+    transform: translate(-50%, -60px); z-index: 60; pointer-events: none;
+    background: var(--sheet); color: var(--ink); border: 1px solid var(--line);
+    border-radius: 999px; padding: 7px 16px; font-size: 13px; font-family: var(--font);
+    box-shadow: 0 4px 16px rgba(0,0,0,.18); opacity: 0;
+  }
   /* 本棚左下のビルドID表示：小さく目立たず、カードや操作の邪魔にならないよう
      固定位置・タップ透過で出す */
   #buildId {
@@ -5238,6 +5246,48 @@ async function downloadBookFromShelf(entry, btn){
 
 /* ---------------- 本棚 ---------------- */
 const shelfEl = $("#shelf");
+/* 本棚の引っ張ってリロード：画面全体がスクロールしない作りのため
+   ブラウザ標準の引っ張って更新が効かない環境があり、自前で実装する。
+   本棚の最上部で下へ引っ張り、閾値を超えて離すとリロードする */
+(() => {
+  const ind = document.createElement("div");
+  ind.id = "ptrIndicator";
+  ind.textContent = "↓ 引っ張ってリロード";
+  document.body.appendChild(ind);
+  let startY = null, pull = 0, armed = false;
+  const TH = 80;
+  const reset = () => {
+    startY = null; pull = 0; armed = false;
+    ind.style.transition = "transform .2s ease, opacity .2s ease";
+    ind.style.transform = "translate(-50%, -60px)";
+    ind.style.opacity = "0";
+  };
+  shelfEl.addEventListener("touchstart", e => {
+    if (shelfEl.scrollTop <= 0 && e.touches.length === 1) {
+      startY = e.touches[0].clientY; pull = 0; armed = false;
+      ind.style.transition = "none";
+    } else startY = null;
+  }, { passive: true });
+  shelfEl.addEventListener("touchmove", e => {
+    if (startY === null) return;
+    pull = e.touches[0].clientY - startY;
+    if (pull <= 0 || shelfEl.scrollTop > 0) { if (pull <= 0) reset(); return; }
+    const shown = Math.min(pull * 0.5, 70);
+    armed = pull >= TH;
+    ind.textContent = armed ? "離すとリロード" : "↓ 引っ張ってリロード";
+    ind.style.transform = "translate(-50%, " + (shown - 50) + "px)";
+    ind.style.opacity = String(Math.min(pull / TH, 1));
+  }, { passive: true });
+  shelfEl.addEventListener("touchend", () => {
+    if (startY !== null && armed) {
+      ind.textContent = "リロード中…";
+      location.reload();
+      return;
+    }
+    reset();
+  }, { passive: true });
+  shelfEl.addEventListener("touchcancel", reset, { passive: true });
+})();
 function fmtReadDate(ts){
   if (!ts) return "";
   const d = new Date(ts);
